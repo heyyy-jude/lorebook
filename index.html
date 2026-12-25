@@ -134,7 +134,7 @@ const app = initializeApp({
 const auth = getAuth(app), db = getFirestore(app);
 
 const REINOS = {astoria:"Astoria", Astaroth:"Astaroth"};
-const CRONICAS = {brindis:"Crónicas de un último brindis", acuerdos:"Acuerdos de paz y guerra", conquista:"Conquista de toño e invierno", vals:"Tregua por un último vals"};
+const CRONICAS = {brindis:"Crónicas de un último brindis", acuerdos:"Acuerdos de paz y guerra", conquista:"Conquista de otoño e invierno", vals:"Tregua por un último vals"};
 const SECCIONES = {geografia:"Geografía", politica:"Situación política", personajes:"Personajes", anatomia:"Anatomía", relaciones:"Relaciones", extra:"Datos extra"};
 
 const DOMINIO = "@lorebook-552d6.firebaseapp.com";
@@ -167,7 +167,8 @@ function revisar(){
 let total = 0;
 const verBorrar = () => $("borrar").hidden = !yo() || !abierta?.version || total < 2;
 const PERMITIDAS = ["B","STRONG","I","EM","U","H3","UL","OL","LI","P","DIV","BR"];
-// Solo deja pasar formato básico, sin atributos ni código
+
+
 function limpio(html){
   const copiar = n => {
     if (n.nodeType === 3) return [n.textContent];
