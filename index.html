@@ -14,7 +14,7 @@ body{margin:0;min-height:100vh;padding:1.5rem .75rem;background:var(--fondo) fix
 header{text-align:center}
 svg{width:5rem;fill:var(--metal)}
 h1{font:700 clamp(2.2rem,9vw,4.5rem)/1.1 'Cinzel Decorative',serif;margin:.25rem 0;color:var(--metal)}
-body[data-reino="astaroh"] h1{color:var(--fuerte);text-shadow:0 2px 0 #b9c6d8}
+body[data-reino="Astaroth"] h1{color:var(--fuerte);text-shadow:0 2px 0 #b9c6d8}
 h2{font:700 1.4rem Cinzel,serif;text-align:center}
 h2::before,h2::after{content:" ❖ ";color:var(--metal)}
 input,select,button,textarea{font:inherit;color:inherit;background:var(--hoja);border:1px solid var(--metal);padding:.45rem .8rem}
@@ -57,6 +57,9 @@ dialog{padding:clamp(1rem,4vw,2.5rem);outline:1px solid var(--metal);outline-off
 #texto:empty::before{content:"Escribe aquí la historia…";opacity:.6}
 #barra{display:flex;flex-wrap:wrap;gap:.4rem}
 #imagenes img{border:3px double var(--metal)}
+#alertaTitulo{width:min(26rem,92vw);text-align:center}
+#alertaTitulo p{margin:1rem 0 1.4rem}
+#alertaTitulo button{background:var(--fuerte);color:var(--sobre);min-width:8rem}
 </style>
 </head>
 <body data-reino="astoria">
@@ -114,6 +117,11 @@ dialog{padding:clamp(1rem,4vw,2.5rem);outline:1px solid var(--metal);outline-off
       <button id="borrar">Borrar entrada</button><button id="cerrar">Cerrar</button>
     </div>
   </dialog>
+  <dialog id="alertaTitulo" aria-modal="true" aria-labelledby="alertaTituloCabecera">
+    <h2 id="alertaTituloCabecera">Falta el título</h2>
+    <p>Ponle un título a la entrada antes de guardarla.</p>
+    <div class="fila"><button type="button" id="aceptarAlertaTitulo">Entendido</button></div>
+  </dialog>
 </main>
 </div>
 </div>
@@ -167,7 +175,6 @@ function revisar(){
 let total = 0;
 const verBorrar = () => $("borrar").hidden = !yo() || !abierta?.version || total < 2;
 const PERMITIDAS = ["B","STRONG","I","EM","U","H3","UL","OL","LI","P","DIV","BR"];
-
 
 function limpio(html){
   const copiar = n => {
@@ -249,6 +256,10 @@ function mostrar(){
 $("nueva").onclick = () => abrir(doc(collection(db, "entradas")).id, {});
 $("cerrar").onclick = cerrar;
 $("ficha").oncancel = e => { e.preventDefault(); cerrar(); };
+$("aceptarAlertaTitulo").onclick = () => {
+  $("alertaTitulo").close();
+  $("titulo_e").focus();
+};
 $("editar").onclick = () => {
   const quien = ocupante(abierta.id);
   if (quien) return $("aviso").textContent = `${quien.nombre} está editando esta entrada. Espera a que termine.`;
@@ -287,7 +298,11 @@ $("archivos").onchange = async e => {
 
 $("guardar").onclick = async () => {
   const titulo = $("titulo_e").value.trim();
-  if (!titulo) return $("aviso").textContent = "Ponle un título a la entrada.";
+  if (!titulo) {
+    $("aviso").textContent = "Ponle un título a la entrada.";
+    $("alertaTitulo").showModal();
+    return;
+  }
   const {id, version, creado} = abierta, ref = doc(db, "entradas", id);
   const datos = {pagina: pagina(), titulo, texto: $("texto").innerText.trim(), html: $("texto").innerHTML, imagenes: fotos, creado, version: version + 1};
   if (datos.texto.length > 40000 || datos.html.length > 80000) return $("aviso").textContent = "La entrada es demasiado larga. Divídela en dos.";
