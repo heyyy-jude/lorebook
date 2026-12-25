@@ -1,4 +1,4 @@
-+<!doctype html>
+<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -33,6 +33,15 @@ textarea{width:100%;min-height:45vh;padding:1.25rem;line-height:1.7;resize:verti
 #conectados{font-style:italic}
 :focus-visible{outline:3px solid var(--metal);outline-offset:2px}
 #estado{font-style:italic}
+#rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:1rem}
+.carta{display:flex;flex-direction:column;gap:.4rem;text-align:left;min-width:0;overflow-wrap:anywhere}
+.carta img{width:100%;height:8rem;object-fit:cover}
+.carta span{font-family:'EB Garamond',serif;white-space:pre-line}
+dialog{width:min(44rem,95vw);max-height:90vh;background:var(--hoja);color:var(--texto);border:6px double var(--metal);overflow-wrap:anywhere}
+dialog::backdrop{background:#000b}
+dialog input:not([type=file]),dialog textarea{width:100%;margin-bottom:.6rem}
+dialog img{display:block;max-width:100%;margin:.6rem auto}
+#vTexto{white-space:pre-wrap}
 </style>
 </head>
 <body data-reino="astoria">
@@ -65,12 +74,23 @@ textarea{width:100%;min-height:45vh;padding:1.25rem;line-height:1.7;resize:verti
 <main>
   <nav id="secciones" class="fila" aria-label="Apartados"></nav>
   <h2 id="subtitulo"></h2>
-  <textarea id="texto" readonly aria-labelledby="subtitulo" placeholder="Esta página aguarda su historia."></textarea>
-  <div class="fila">
-    <button id="guardar">Guardar cambios</button>
-    <button id="sesion">Iniciar sesión</button>
-  </div>
+  <div class="fila"><button id="nueva" hidden>Nueva entrada</button><button id="sesion">Iniciar sesión</button></div>
+  <div id="rejilla"></div>
   <p id="estado" role="status"></p>
+  <dialog id="ficha">
+    <div id="lectura"><h2 id="vTitulo"></h2><p id="vTexto"></p></div>
+    <div id="edicion">
+      <input id="titulo_e" placeholder="Título de la entrada" aria-label="Título" maxlength="120">
+      <textarea id="texto" placeholder="Contenido" aria-label="Contenido" maxlength="40000"></textarea>
+      <label>Imágenes (máximo 3)<input id="archivos" type="file" accept="image/*" multiple></label>
+    </div>
+    <div id="imagenes"></div>
+    <p id="aviso" role="alert"></p>
+    <div class="fila">
+      <button id="editar">Editar</button><button id="guardar">Guardar</button>
+      <button id="borrar">Eliminar</button><button id="cerrar">Cerrar</button>
+    </div>
+  </dialog>
 </main>
 </div>
 </div>
@@ -78,7 +98,7 @@ textarea{width:100%;min-height:45vh;padding:1.25rem;line-height:1.7;resize:verti
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore, doc, collection, getDocs, setDoc, deleteDoc, runTransaction, serverTimestamp, onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore, doc, collection, query, where, getDocs, setDoc, deleteDoc, runTransaction, serverTimestamp, onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyC6dcID2OC58lcMR9bh6MW2x67Z_qMhr_0",
@@ -96,47 +116,69 @@ const SECCIONES = {geografia:"Geografía", politica:"Situación política", pers
 
 const DOMINIO = "@lorebook-552d6.firebaseapp.com";
 const PERFILES = {["james007"+DOMINIO]:"James007", ["grace_uwu"+DOMINIO]:"Grace_uwu"};
-let otros = [], ocupado = false, pararPresencia = null, estabaEditando = false;
+const $ = id => document.getElementById(id);
+const crear = (tipo, props) => Object.assign(document.createElement(tipo), props);
+const normal = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const yo = () => PERFILES[auth.currentUser?.email];
+let reino = "astoria", cronica = "brindis", seccion = "geografia";
+let otros = [], parar = null, pararPresencia = null;
+let abierta = null, editando = false, sucio = false, fotos = [];
 const pagina = () => `${reino}_${cronica}_${seccion}`;
+const avisar = m => $("estado").textContent = m;
+const puedeSalir = () => !sucio || confirm("Hay cambios sin guardar. ¿Descartarlos?");
+const ocupante = id => otros.find(o => id && o.editando && o.entrada === id && Date.now() - (o.visto?.toMillis() ?? Date.now()) < 150000);
 
 function anunciar(){
-  estabaEditando = cambiado();
-  if (yo()) setDoc(doc(db, "presencia", auth.currentUser.uid), {nombre: yo(), pagina: pagina(), editando: estabaEditando, visto: serverTimestamp()}).catch(() => {});
+  if (yo()) setDoc(doc(db, "presencia", auth.currentUser.uid), {nombre: yo(), pagina: pagina(), entrada: abierta?.id ?? "", editando, visto: serverTimestamp()}).catch(() => {});
 }
 
 function revisar(){
   const activos = otros.filter(o => Date.now() - (o.visto?.toMillis() ?? Date.now()) < 150000);
-  const quien = activos.find(o => o.editando && o.pagina === pagina());
-  ocupado = !!quien;
   $("conectados").textContent = !yo() ? "Vista de invitado: solo lectura."
-    : activos.length ? activos.map(o => {
+    : activos.map(o => {
         const [r, c, s] = o.pagina.split("_");
         return `${o.nombre} está ${o.editando ? "editando" : "viendo"} ${REINOS[r]}, ${CRONICAS[c]}: ${SECCIONES[s]}`;
-      }).join(". ")
-    : "Nadie más está conectado.";
-  if (quien) avisar(`${quien.nombre} está editando esta página. Espera a que guarde.`);
-  else if ($("estado").textContent.includes("está editando")) avisar("");
-  bloquear();
+      }).join(". ") || "Nadie más está conectado.";
 }
 
-const $ = id => document.getElementById(id);
-let reino = "astoria", cronica = "brindis", seccion = "geografia";
-let original = "", cargado = false, parar = null;
+function pintarFotos(){
+  $("imagenes").replaceChildren(...fotos.map((src, i) => {
+    const caja = crear("div", {});
+    caja.append(crear("img", {src, alt: "Imagen de la entrada"}));
+    if (editando) caja.append(crear("button", {textContent: "Quitar imagen", onclick: () => { fotos.splice(i, 1); sucio = true; pintarFotos(); }}));
+    return caja;
+  }));
+}
 
-const cambiado = () => $("texto").value !== original;
-const avisar = m => $("estado").textContent = m;
-const puedeSalir = () => !cambiado() || confirm("Hay cambios sin guardar. ¿Descartarlos?");
-const bloquear = () => $("texto").readOnly = !(yo() && cargado && (!ocupado || cambiado()));
-const normal = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function modo(editar){
+  editando = editar;
+  $("lectura").hidden = editar;
+  $("edicion").hidden = $("guardar").hidden = !editar;
+  $("editar").hidden = editar || !yo();
+  $("borrar").hidden = !yo() || !abierta.version;
+  pintarFotos(); anunciar();
+}
+
+function abrir(id, d){
+  abierta = {id, version: d.version ?? 0, creado: d.creado ?? Date.now()};
+  fotos = [...(d.imagenes ?? [])]; sucio = false;
+  $("vTitulo").textContent = $("titulo_e").value = d.titulo ?? "";
+  $("vTexto").textContent = $("texto").value = d.texto ?? "";
+  $("aviso").textContent = $("archivos").value = "";
+  modo(!d.version);
+  $("ficha").showModal();
+}
+
+function cerrar(){
+  if (!puedeSalir()) return;
+  sucio = false; editando = false; abierta = null;
+  $("ficha").close(); anunciar();
+}
 
 function ir(r, c, s){
-  if ((r !== reino || c !== cronica || s !== seccion) && puedeSalir()) {
-    reino = r; cronica = c; seccion = s;
-    mostrar();
-  }
-  $("reino").value = reino;
-  $("cronica").value = cronica;
+  reino = r; cronica = c; seccion = s;
+  $("reino").value = r; $("cronica").value = c;
+  mostrar();
 }
 
 function mostrar(){
@@ -144,26 +186,95 @@ function mostrar(){
   $("titulo").textContent = REINOS[reino];
   $("subtitulo").textContent = SECCIONES[seccion];
   $("secciones").replaceChildren(...Object.entries(SECCIONES).map(([id, nombre]) => {
-    const b = document.createElement("button");
-    b.textContent = nombre;
-    b.setAttribute("aria-pressed", id === seccion);
-    b.onclick = () => ir(reino, cronica, id);
-    return b;
+    const boton = crear("button", {textContent: nombre, onclick: () => ir(reino, cronica, id)});
+    boton.setAttribute("aria-pressed", id === seccion);
+    return boton;
   }));
   parar?.();
-  original = $("texto").value = "";
-  cargado = false; bloquear(); avisar("Abriendo la página…");
-  parar = onSnapshot(doc(db, "lore", pagina()), d => {
-    const valor = d.data()?.texto ?? "";
-    if (cambiado() && $("texto").value !== valor) {
-      if (valor !== original) avisar("Tu compi cambió esta página. Copia tu texto antes de recargar para no pisar el suyo.");
-      return;
-    }
-    original = $("texto").value = valor;
-    if (!cargado) avisar("");
-    cargado = true; revisar();
-  }, () => avisar("No se pudo cargar. Revisa las reglas de Firestore y tu conexión."));
+  $("rejilla").replaceChildren(); avisar("Abriendo las entradas…");
+  parar = onSnapshot(query(collection(db, "entradas"), where("pagina", "==", pagina())), s => {
+    const lista = s.docs.map(x => [x.id, x.data()]).sort((a, b) => a[1].creado - b[1].creado);
+    $("rejilla").replaceChildren(...lista.map(([id, d]) => {
+      const carta = crear("button", {className: "carta", onclick: () => abrir(id, d)});
+      if (d.imagenes?.[0]) carta.append(crear("img", {src: d.imagenes[0], alt: ""}));
+      carta.append(crear("strong", {textContent: d.titulo}), crear("span", {textContent: d.texto.slice(0, 110) + (d.texto.length > 110 ? "…" : "")}));
+      return carta;
+    }));
+    avisar(lista.length ? "" : "Todavía no hay entradas en este apartado.");
+  }, () => avisar("No se pudo cargar. Revisa las reglas de Firestore."));
   anunciar(); revisar();
+}
+
+$("nueva").onclick = () => abrir(doc(collection(db, "entradas")).id, {});
+$("cerrar").onclick = cerrar;
+$("ficha").oncancel = e => { e.preventDefault(); cerrar(); };
+$("editar").onclick = () => {
+  const quien = ocupante(abierta.id);
+  if (quien) return $("aviso").textContent = `${quien.nombre} está editando esta entrada. Espera a que termine.`;
+  $("aviso").textContent = ""; modo(true);
+};
+$("titulo_e").oninput = $("texto").oninput = () => sucio = true;
+
+async function comprimir(archivo){
+  const img = await createImageBitmap(archivo), lienzo = crear("canvas", {});
+  for (let lado = 1200; ; lado *= .8) {
+    const k = Math.min(1, lado / Math.max(img.width, img.height));
+    lienzo.width = img.width * k; lienzo.height = img.height * k;
+    const ctx = lienzo.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+    ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+    const url = lienzo.toDataURL("image/jpeg", .75);
+    if (url.length < 250000) return url;
+  }
+}
+$("archivos").onchange = async e => {
+  const elegidas = [...e.target.files], libres = 3 - fotos.length;
+  $("guardar").disabled = true;
+  try {
+    for (const f of elegidas.slice(0, libres)) { fotos.push(await comprimir(f)); sucio = true; }
+    $("aviso").textContent = elegidas.length > libres ? "Solo caben 3 imágenes por entrada." : "";
+  } catch {
+    $("aviso").textContent = "No se pudo leer esa imagen. Prueba con JPG o PNG.";
+  }
+  $("guardar").disabled = false; e.target.value = ""; pintarFotos();
+};
+
+$("guardar").onclick = async () => {
+  const titulo = $("titulo_e").value.trim();
+  if (!titulo) return $("aviso").textContent = "Ponle un título a la entrada.";
+  const {id, version, creado} = abierta, ref = doc(db, "entradas", id);
+  const datos = {pagina: pagina(), titulo, texto: $("texto").value, imagenes: fotos, creado, version: version + 1};
+  $("guardar").disabled = true; $("aviso").textContent = "Guardando…";
+  try {
+    await runTransaction(db, async t => {
+      const actual = (await t.get(ref)).data()?.version ?? 0;
+      if (actual !== version) throw new Error("conflicto");
+      t.set(ref, datos);
+    });
+    sucio = false; cerrar();
+  } catch (e) {
+    $("aviso").textContent = e.message === "conflicto" ? "La entrada cambió o se eliminó. Copia tu texto, cierra y ábrela de nuevo." : "No se guardó. Revisa tu conexión y las reglas.";
+  }
+  $("guardar").disabled = false;
+};
+$("borrar").onclick = async () => {
+  const quien = ocupante(abierta.id);
+  if (quien) return $("aviso").textContent = `${quien.nombre} está editando esta entrada.`;
+  if (!confirm("¿Eliminar esta entrada para siempre?")) return;
+  try { await deleteDoc(doc(db, "entradas", abierta.id)); sucio = false; cerrar(); }
+  catch { $("aviso").textContent = "No se pudo eliminar."; }
+};
+
+// Convierte en entradas los textos guardados con la versión anterior
+async function migrar(){
+  for (const viejo of (await getDocs(collection(db, "lore"))).docs) {
+    await runTransaction(db, async t => {
+      const d = (await t.get(viejo.ref)).data();
+      if (!d) return;
+      if (d.texto) t.set(doc(db, "entradas", viejo.id), {pagina: viejo.id, titulo: "Notas anteriores", texto: d.texto, imagenes: [], creado: Date.now(), version: 1});
+      t.delete(viejo.ref);
+    });
+  }
 }
 
 for (const [id, lista] of [["reino", REINOS], ["cronica", CRONICAS]]) {
@@ -179,18 +290,18 @@ $("buscar").onsubmit = async e => {
   caja.textContent = "Buscando…";
   try {
     const hallados = [];
-    (await getDocs(collection(db, "lore"))).forEach(d => {
-      const [r, c, s] = d.id.split("_");
+    (await getDocs(collection(db, "entradas"))).forEach(d => {
+      const [r, c, s] = d.data().pagina.split("_");
       const texto = d.data().texto ?? "";
-      const todo = normal([REINOS[r], CRONICAS[c], SECCIONES[s], texto].join(" "));
+      const todo = normal([REINOS[r], CRONICAS[c], SECCIONES[s], d.data().titulo, texto].join(" "));
       if (!REINOS[r] || !CRONICAS[c] || !SECCIONES[s] || !palabras.every(p => todo.includes(p))) return;
       const b = document.createElement("button"), extracto = document.createElement("span");
       b.type = "button";
-      b.textContent = `${REINOS[r]}, ${CRONICAS[c]}: ${SECCIONES[s]}`;
+      b.textContent = `${REINOS[r]}, ${CRONICAS[c]}: ${SECCIONES[s]}. ${d.data().titulo}`;
       const i = Math.max(0, normal(texto).indexOf(palabras[0]) - 40);
       extracto.textContent = texto.slice(i, i + 120);
       b.append(extracto);
-      b.onclick = () => ir(r, c, s);
+      b.onclick = () => { ir(r, c, s); abrir(d.id, d.data()); };
       hallados.push(b);
     });
     caja.replaceChildren(...hallados);
@@ -200,26 +311,6 @@ $("buscar").onsubmit = async e => {
   }
 };
 $("palabra").oninput = e => { if (!e.target.value) $("resultados").replaceChildren(); };
-
-$("texto").oninput = () => { if (cambiado() !== estabaEditando) anunciar(); };
-
-$("guardar").onclick = async () => {
-  if (!yo() || !cargado) return avisar("Espera a que cargue la página.");
-  const valor = $("texto").value, base = original, ref = doc(db, "lore", pagina());
-  avisar("Guardando…");
-  try {
-    await runTransaction(db, async t => {
-      const actual = (await t.get(ref)).data()?.texto ?? "";
-      if (actual !== base) throw new Error("conflicto");
-      t.set(ref, {texto: valor});
-    });
-    original = valor;
-    anunciar();
-    avisar("Cambios guardados.");
-  } catch (e) {
-    avisar(e.message === "conflicto" ? "No se guardó: la página cambió. Copia tu texto, recarga y vuelve a agregarlo." : "No se guardó. Revisa tu conexión y las reglas.");
-  }
-};
 
 function entrar(dentro){
   $("portada").hidden = dentro;
@@ -242,7 +333,6 @@ $("sesion").onclick = async () => {
   if (!puedeSalir()) return;
   await deleteDoc(doc(db, "presencia", auth.currentUser.uid)).catch(() => {});
   await signOut(auth);
-  mostrar();
   entrar(false);
 };
 onAuthStateChanged(auth, u => {
@@ -250,9 +340,11 @@ onAuthStateChanged(auth, u => {
   pararPresencia?.();
   otros = [];
   $("sesion").textContent = u ? "Cerrar sesión" : "Iniciar sesión";
-  $("guardar").hidden = !u;
+  $("nueva").hidden = !u;
+  sucio = false; editando = false; abierta = null; $("ficha").close();
   if (u) {
     entrar(true);
+    migrar().catch(() => avisar("No se pudieron pasar las notas anteriores. Revisa las reglas."));
     anunciar();
     pararPresencia = onSnapshot(collection(db, "presencia"), s => {
       otros = s.docs.filter(d => d.id !== u.uid).map(d => d.data());
@@ -264,7 +356,7 @@ onAuthStateChanged(auth, u => {
 setInterval(() => { anunciar(); revisar(); }, 30000);
 window.addEventListener("pagehide", () => { if (yo()) deleteDoc(doc(db, "presencia", auth.currentUser.uid)); });
 window.addEventListener("pageshow", anunciar);
-window.onbeforeunload = e => { if (cambiado()) e.preventDefault(); };
+window.onbeforeunload = e => { if (sucio) e.preventDefault(); };
 mostrar();
 </script>
 </body>
