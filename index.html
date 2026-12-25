@@ -1,0 +1,271 @@
++<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lore book: Astoria y Astaroh</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{--fondo:radial-gradient(circle at 50% 0,#4a0c14,#0c0506 65%);--hoja:#190a0c;--texto:#f3e5c4;--metal:#d4a73c;--fuerte:#8e1420;--sobre:#fff1cc}
+body[data-reino="astaroh"]{--fondo:radial-gradient(circle,#fff 1.5px,transparent 2px) 0 0/47px 53px,radial-gradient(circle,#fff 1px,transparent 1.5px) 23px 31px/61px 67px,linear-gradient(#8fabc9,#dce8f3 60%,#f4f8fc);--hoja:#f9fcff;--texto:#122649;--metal:#7c8ea6;--fuerte:#1d4378;--sobre:#fff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:1.5rem .75rem;background:var(--fondo) fixed;color:var(--texto);font:1.15rem/1.6 'EB Garamond',Georgia,serif}
+.libro{max-width:52rem;margin:auto;padding:1.5rem;background:var(--hoja);border:6px double var(--metal);outline:1px solid var(--metal);outline-offset:5px;box-shadow:0 1rem 3rem #0007}
+header{text-align:center}
+svg{width:5rem;fill:var(--metal)}
+h1{font:700 clamp(2.2rem,9vw,4.5rem)/1.1 'Cinzel Decorative',serif;margin:.25rem 0;color:var(--metal)}
+body[data-reino="astaroh"] h1{color:var(--fuerte);text-shadow:0 2px 0 #b9c6d8}
+h2{font:700 1.4rem Cinzel,serif;text-align:center}
+h2::before,h2::after{content:" ❖ ";color:var(--metal)}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--hoja);border:1px solid var(--metal);padding:.45rem .8rem}
+button,select{cursor:pointer;font-family:Cinzel,serif;font-size:.95rem}
+.fila{display:flex;flex-wrap:wrap;justify-content:center;align-items:end;gap:.6rem;margin:1rem 0}
+.fila label{display:grid;flex:1 1 14rem}
+#buscar input{flex:1 1 12rem;min-width:0}
+#resultados button{display:block;width:100%;text-align:left;margin-top:.4rem}
+#resultados span{display:block;font-family:'EB Garamond',serif;font-style:italic}
+nav{border-block:1px solid var(--metal);padding:.6rem 0}
+button[aria-pressed="true"]{background:var(--fuerte);color:var(--sobre)}
+textarea{width:100%;min-height:45vh;padding:1.25rem;line-height:1.7;resize:vertical;border:3px double var(--metal)}
+[hidden]{display:none!important}
+#portada{text-align:center}
+#portada input,#portada button{display:block;width:min(100%,20rem);margin:.7rem auto}
+#conectados{font-style:italic}
+:focus-visible{outline:3px solid var(--metal);outline-offset:2px}
+#estado{font-style:italic}
+</style>
+</head>
+<body data-reino="astoria">
+<div class="libro">
+<section id="portada">
+  <h2>Inicio de sesión</h2>
+  <form id="acceso">
+    <input id="usuario" placeholder="Usuario" aria-label="Usuario" autocomplete="username" required>
+    <input id="clave" type="password" placeholder="Contraseña" aria-label="Contraseña" autocomplete="current-password" required>
+    <button>Iniciar sesión</button>
+  </form>
+  <button id="invitado">Ver como invitado</button>
+  <p id="error" role="alert"></p>
+</section>
+<div id="contenido" hidden>
+<header>
+  <svg viewBox="0 0 100 60" aria-hidden="true"><path d="M10 48 4 12l24 18L50 4l22 26 24-18-6 36z"/><rect x="10" y="52" width="80" height="6"/></svg>
+  <h1 id="titulo">Astoria</h1>
+  <p id="conectados" role="status"></p>
+  <div class="fila">
+    <label>Reino<select id="reino"></select></label>
+    <label>Historia<select id="cronica"></select></label>
+  </div>
+  <form id="buscar" class="fila" role="search">
+    <input id="palabra" type="search" placeholder="Palabras clave" aria-label="Buscar en todo el libro">
+    <button>Buscar</button>
+  </form>
+  <div id="resultados" aria-live="polite"></div>
+</header>
+<main>
+  <nav id="secciones" class="fila" aria-label="Apartados"></nav>
+  <h2 id="subtitulo"></h2>
+  <textarea id="texto" readonly aria-labelledby="subtitulo" placeholder="Esta página aguarda su historia."></textarea>
+  <div class="fila">
+    <button id="guardar">Guardar cambios</button>
+    <button id="sesion">Iniciar sesión</button>
+  </div>
+  <p id="estado" role="status"></p>
+</main>
+</div>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore, doc, collection, getDocs, setDoc, deleteDoc, runTransaction, serverTimestamp, onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyC6dcID2OC58lcMR9bh6MW2x67Z_qMhr_0",
+  authDomain: "lorebook-552d6.firebaseapp.com",
+  projectId: "lorebook-552d6",
+  storageBucket: "lorebook-552d6.firebasestorage.app",
+  messagingSenderId: "250861775979",
+  appId: "1:250861775979:web:d4bc59839349c0400c152e"
+});
+const auth = getAuth(app), db = getFirestore(app);
+
+const REINOS = {astoria:"Astoria", astaroh:"Astaroh"};
+const CRONICAS = {brindis:"Crónicas de un último brindis", acuerdos:"Acuerdos de paz y guerra", conquista:"Conquista de toño e invierno", vals:"Tregua por un último vals"};
+const SECCIONES = {geografia:"Geografía", politica:"Situación política", personajes:"Personajes", anatomia:"Anatomía", relaciones:"Relaciones", extra:"Datos extra"};
+
+const DOMINIO = "@lorebook-552d6.firebaseapp.com";
+const PERFILES = {["james007"+DOMINIO]:"James007", ["grace_uwu"+DOMINIO]:"Grace_uwu"};
+let otros = [], ocupado = false, pararPresencia = null, estabaEditando = false;
+const yo = () => PERFILES[auth.currentUser?.email];
+const pagina = () => `${reino}_${cronica}_${seccion}`;
+
+function anunciar(){
+  estabaEditando = cambiado();
+  if (yo()) setDoc(doc(db, "presencia", auth.currentUser.uid), {nombre: yo(), pagina: pagina(), editando: estabaEditando, visto: serverTimestamp()}).catch(() => {});
+}
+
+function revisar(){
+  const activos = otros.filter(o => Date.now() - (o.visto?.toMillis() ?? Date.now()) < 150000);
+  const quien = activos.find(o => o.editando && o.pagina === pagina());
+  ocupado = !!quien;
+  $("conectados").textContent = !yo() ? "Vista de invitado: solo lectura."
+    : activos.length ? activos.map(o => {
+        const [r, c, s] = o.pagina.split("_");
+        return `${o.nombre} está ${o.editando ? "editando" : "viendo"} ${REINOS[r]}, ${CRONICAS[c]}: ${SECCIONES[s]}`;
+      }).join(". ")
+    : "Nadie más está conectado.";
+  if (quien) avisar(`${quien.nombre} está editando esta página. Espera a que guarde.`);
+  else if ($("estado").textContent.includes("está editando")) avisar("");
+  bloquear();
+}
+
+const $ = id => document.getElementById(id);
+let reino = "astoria", cronica = "brindis", seccion = "geografia";
+let original = "", cargado = false, parar = null;
+
+const cambiado = () => $("texto").value !== original;
+const avisar = m => $("estado").textContent = m;
+const puedeSalir = () => !cambiado() || confirm("Hay cambios sin guardar. ¿Descartarlos?");
+const bloquear = () => $("texto").readOnly = !(yo() && cargado && (!ocupado || cambiado()));
+const normal = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+function ir(r, c, s){
+  if ((r !== reino || c !== cronica || s !== seccion) && puedeSalir()) {
+    reino = r; cronica = c; seccion = s;
+    mostrar();
+  }
+  $("reino").value = reino;
+  $("cronica").value = cronica;
+}
+
+function mostrar(){
+  document.body.dataset.reino = reino;
+  $("titulo").textContent = REINOS[reino];
+  $("subtitulo").textContent = SECCIONES[seccion];
+  $("secciones").replaceChildren(...Object.entries(SECCIONES).map(([id, nombre]) => {
+    const b = document.createElement("button");
+    b.textContent = nombre;
+    b.setAttribute("aria-pressed", id === seccion);
+    b.onclick = () => ir(reino, cronica, id);
+    return b;
+  }));
+  parar?.();
+  original = $("texto").value = "";
+  cargado = false; bloquear(); avisar("Abriendo la página…");
+  parar = onSnapshot(doc(db, "lore", pagina()), d => {
+    const valor = d.data()?.texto ?? "";
+    if (cambiado() && $("texto").value !== valor) {
+      if (valor !== original) avisar("Tu compi cambió esta página. Copia tu texto antes de recargar para no pisar el suyo.");
+      return;
+    }
+    original = $("texto").value = valor;
+    if (!cargado) avisar("");
+    cargado = true; revisar();
+  }, () => avisar("No se pudo cargar. Revisa las reglas de Firestore y tu conexión."));
+  anunciar(); revisar();
+}
+
+for (const [id, lista] of [["reino", REINOS], ["cronica", CRONICAS]]) {
+  $(id).append(...Object.entries(lista).map(([v, n]) => new Option(n, v)));
+  $(id).onchange = () => ir($("reino").value, $("cronica").value, seccion);
+}
+
+$("buscar").onsubmit = async e => {
+  e.preventDefault();
+  const palabras = normal($("palabra").value).split(/\s+/).filter(Boolean);
+  const caja = $("resultados");
+  if (!palabras.length) return caja.replaceChildren();
+  caja.textContent = "Buscando…";
+  try {
+    const hallados = [];
+    (await getDocs(collection(db, "lore"))).forEach(d => {
+      const [r, c, s] = d.id.split("_");
+      const texto = d.data().texto ?? "";
+      const todo = normal([REINOS[r], CRONICAS[c], SECCIONES[s], texto].join(" "));
+      if (!REINOS[r] || !CRONICAS[c] || !SECCIONES[s] || !palabras.every(p => todo.includes(p))) return;
+      const b = document.createElement("button"), extracto = document.createElement("span");
+      b.type = "button";
+      b.textContent = `${REINOS[r]}, ${CRONICAS[c]}: ${SECCIONES[s]}`;
+      const i = Math.max(0, normal(texto).indexOf(palabras[0]) - 40);
+      extracto.textContent = texto.slice(i, i + 120);
+      b.append(extracto);
+      b.onclick = () => ir(r, c, s);
+      hallados.push(b);
+    });
+    caja.replaceChildren(...hallados);
+    if (!hallados.length) caja.textContent = "Ninguna página contiene esas palabras.";
+  } catch {
+    caja.textContent = "No se pudo buscar. Revisa tu conexión y las reglas.";
+  }
+};
+$("palabra").oninput = e => { if (!e.target.value) $("resultados").replaceChildren(); };
+
+$("texto").oninput = () => { if (cambiado() !== estabaEditando) anunciar(); };
+
+$("guardar").onclick = async () => {
+  if (!yo() || !cargado) return avisar("Espera a que cargue la página.");
+  const valor = $("texto").value, base = original, ref = doc(db, "lore", pagina());
+  avisar("Guardando…");
+  try {
+    await runTransaction(db, async t => {
+      const actual = (await t.get(ref)).data()?.texto ?? "";
+      if (actual !== base) throw new Error("conflicto");
+      t.set(ref, {texto: valor});
+    });
+    original = valor;
+    anunciar();
+    avisar("Cambios guardados.");
+  } catch (e) {
+    avisar(e.message === "conflicto" ? "No se guardó: la página cambió. Copia tu texto, recarga y vuelve a agregarlo." : "No se guardó. Revisa tu conexión y las reglas.");
+  }
+};
+
+function entrar(dentro){
+  $("portada").hidden = dentro;
+  $("contenido").hidden = !dentro;
+}
+$("invitado").onclick = () => entrar(true);
+$("acceso").onsubmit = async e => {
+  e.preventDefault();
+  $("error").textContent = "";
+  const correo = $("usuario").value.trim().toLowerCase() + DOMINIO;
+  try {
+    await signInWithEmailAndPassword(auth, correo, $("clave").value);
+    $("clave").value = "";
+  } catch {
+    $("error").textContent = "No se pudo entrar. Revisa el usuario y la contraseña.";
+  }
+};
+$("sesion").onclick = async () => {
+  if (!yo()) return entrar(false);
+  if (!puedeSalir()) return;
+  await deleteDoc(doc(db, "presencia", auth.currentUser.uid)).catch(() => {});
+  await signOut(auth);
+  mostrar();
+  entrar(false);
+};
+onAuthStateChanged(auth, u => {
+  if (u && !yo()) return signOut(auth);
+  pararPresencia?.();
+  otros = [];
+  $("sesion").textContent = u ? "Cerrar sesión" : "Iniciar sesión";
+  $("guardar").hidden = !u;
+  if (u) {
+    entrar(true);
+    anunciar();
+    pararPresencia = onSnapshot(collection(db, "presencia"), s => {
+      otros = s.docs.filter(d => d.id !== u.uid).map(d => d.data());
+      revisar();
+    });
+  }
+  revisar();
+});
+setInterval(() => { anunciar(); revisar(); }, 30000);
+window.addEventListener("pagehide", () => { if (yo()) deleteDoc(doc(db, "presencia", auth.currentUser.uid)); });
+window.addEventListener("pageshow", anunciar);
+window.onbeforeunload = e => { if (cambiado()) e.preventDefault(); };
+mostrar();
+</script>
+</body>
+</html>
