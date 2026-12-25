@@ -42,6 +42,21 @@ dialog::backdrop{background:#000b}
 dialog input:not([type=file]),dialog textarea{width:100%;margin-bottom:.6rem}
 dialog img{display:block;max-width:100%;margin:.6rem auto}
 #vTexto{white-space:pre-wrap}
+#rejilla{grid-template-columns:repeat(auto-fill,minmax(14rem,1fr))}
+.carta{padding:0 0 .8rem;border:3px double var(--metal);box-shadow:0 .4rem 1rem #0005}
+.carta:hover{transform:translateY(-3px);box-shadow:0 .8rem 1.4rem #0007}
+.carta img,.carta i{width:100%;height:9rem;object-fit:cover}
+.carta i{display:grid;place-items:center;font-size:3.5rem;font-style:normal;color:var(--metal);background:var(--fuerte)}
+.carta strong,.carta span{padding:0 .8rem}
+.carta strong{font-family:Cinzel,serif}
+dialog{padding:clamp(1rem,4vw,2.5rem);outline:1px solid var(--metal);outline-offset:-12px}
+#vTitulo{font-size:2rem;border-bottom:3px double var(--metal);padding-bottom:.6rem}
+#vTexto,#texto{white-space:pre-wrap}
+#lectura #vTexto{font-size:1.25rem;line-height:1.8}
+#texto{min-height:14rem;border:1px solid var(--metal);padding:1rem;margin:.4rem 0 1rem}
+#texto:empty::before{content:"Escribe aquí la historia…";opacity:.6}
+#barra{display:flex;flex-wrap:wrap;gap:.4rem}
+#imagenes img{border:3px double var(--metal)}
 </style>
 </head>
 <body data-reino="astoria">
@@ -61,6 +76,7 @@ dialog img{display:block;max-width:100%;margin:.6rem auto}
   <svg viewBox="0 0 100 60" aria-hidden="true"><path d="M10 48 4 12l24 18L50 4l22 26 24-18-6 36z"/><rect x="10" y="52" width="80" height="6"/></svg>
   <h1 id="titulo">Astoria</h1>
   <p id="conectados" role="status"></p>
+  <button id="sesion">Iniciar sesión</button>
   <div class="fila">
     <label>Reino<select id="reino"></select></label>
     <label>Historia<select id="cronica"></select></label>
@@ -74,21 +90,28 @@ dialog img{display:block;max-width:100%;margin:.6rem auto}
 <main>
   <nav id="secciones" class="fila" aria-label="Apartados"></nav>
   <h2 id="subtitulo"></h2>
-  <div class="fila"><button id="nueva" hidden>Nueva entrada</button><button id="sesion">Iniciar sesión</button></div>
+  <div class="fila"><button id="nueva" hidden>Agregar entrada</button></div>
   <div id="rejilla"></div>
   <p id="estado" role="status"></p>
   <dialog id="ficha">
     <div id="lectura"><h2 id="vTitulo"></h2><p id="vTexto"></p></div>
     <div id="edicion">
       <input id="titulo_e" placeholder="Título de la entrada" aria-label="Título" maxlength="120">
-      <textarea id="texto" placeholder="Contenido" aria-label="Contenido" maxlength="40000"></textarea>
+      <div id="barra">
+        <button type="button" data-cmd="bold"><b>Negrita</b></button>
+        <button type="button" data-cmd="italic"><i>Cursiva</i></button>
+        <button type="button" data-cmd="underline"><u>Subrayado</u></button>
+        <button type="button" data-cmd="formatBlock" data-valor="h3">Subtítulo</button>
+        <button type="button" data-cmd="insertUnorderedList">Lista</button>
+      </div>
+      <div id="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Contenido"></div>
       <label>Imágenes (máximo 3)<input id="archivos" type="file" accept="image/*" multiple></label>
     </div>
     <div id="imagenes"></div>
     <p id="aviso" role="alert"></p>
     <div class="fila">
-      <button id="editar">Editar</button><button id="guardar">Guardar</button>
-      <button id="borrar">Eliminar</button><button id="cerrar">Cerrar</button>
+      <button id="editar">Editar</button><button id="guardar">Guardar entrada</button>
+      <button id="borrar">Borrar entrada</button><button id="cerrar">Cerrar</button>
     </div>
   </dialog>
 </main>
@@ -141,6 +164,23 @@ function revisar(){
       }).join(". ") || "Nadie más está conectado.";
 }
 
+let total = 0;
+const verBorrar = () => $("borrar").hidden = !yo() || !abierta?.version || total < 2;
+const PERMITIDAS = ["B","STRONG","I","EM","U","H3","UL","OL","LI","P","DIV","BR"];
+// Solo deja pasar formato básico, sin atributos ni código
+function limpio(html){
+  const copiar = n => {
+    if (n.nodeType === 3) return [n.textContent];
+    if (n.nodeType !== 1 || ["SCRIPT","STYLE"].includes(n.tagName)) return [];
+    const hijos = [...n.childNodes].flatMap(copiar);
+    if (!PERMITIDAS.includes(n.tagName)) return hijos;
+    const e = document.createElement(n.tagName);
+    e.append(...hijos);
+    return [e];
+  };
+  return [...new DOMParser().parseFromString(html, "text/html").body.childNodes].flatMap(copiar);
+}
+
 function pintarFotos(){
   $("imagenes").replaceChildren(...fotos.map((src, i) => {
     const caja = crear("div", {});
@@ -155,7 +195,7 @@ function modo(editar){
   $("lectura").hidden = editar;
   $("edicion").hidden = $("guardar").hidden = !editar;
   $("editar").hidden = editar || !yo();
-  $("borrar").hidden = !yo() || !abierta.version;
+  verBorrar();
   pintarFotos(); anunciar();
 }
 
@@ -163,7 +203,7 @@ function abrir(id, d){
   abierta = {id, version: d.version ?? 0, creado: d.creado ?? Date.now()};
   fotos = [...(d.imagenes ?? [])]; sucio = false;
   $("vTitulo").textContent = $("titulo_e").value = d.titulo ?? "";
-  $("vTexto").textContent = $("texto").value = d.texto ?? "";
+  for (const id of ["vTexto", "texto"]) $(id).replaceChildren(...(d.html ? limpio(d.html) : [d.texto ?? ""]));
   $("aviso").textContent = $("archivos").value = "";
   modo(!d.version);
   $("ficha").showModal();
@@ -196,11 +236,11 @@ function mostrar(){
     const lista = s.docs.map(x => [x.id, x.data()]).sort((a, b) => a[1].creado - b[1].creado);
     $("rejilla").replaceChildren(...lista.map(([id, d]) => {
       const carta = crear("button", {className: "carta", onclick: () => abrir(id, d)});
-      if (d.imagenes?.[0]) carta.append(crear("img", {src: d.imagenes[0], alt: ""}));
+      carta.append(d.imagenes?.[0] ? crear("img", {src: d.imagenes[0], alt: ""}) : crear("i", {textContent: "❦"}));
       carta.append(crear("strong", {textContent: d.titulo}), crear("span", {textContent: d.texto.slice(0, 110) + (d.texto.length > 110 ? "…" : "")}));
       return carta;
     }));
-    avisar(lista.length ? "" : "Todavía no hay entradas en este apartado.");
+    total = lista.length; verBorrar(); avisar("");
   }, () => avisar("No se pudo cargar. Revisa las reglas de Firestore."));
   anunciar(); revisar();
 }
@@ -214,6 +254,11 @@ $("editar").onclick = () => {
   $("aviso").textContent = ""; modo(true);
 };
 $("titulo_e").oninput = $("texto").oninput = () => sucio = true;
+$("texto").onpaste = e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+for (const b of document.querySelectorAll("[data-cmd]")) {
+  b.onmousedown = e => e.preventDefault();
+  b.onclick = () => { $("texto").focus(); document.execCommand(b.dataset.cmd, false, b.dataset.valor); sucio = true; };
+}
 
 async function comprimir(archivo){
   const img = await createImageBitmap(archivo), lienzo = crear("canvas", {});
@@ -243,7 +288,8 @@ $("guardar").onclick = async () => {
   const titulo = $("titulo_e").value.trim();
   if (!titulo) return $("aviso").textContent = "Ponle un título a la entrada.";
   const {id, version, creado} = abierta, ref = doc(db, "entradas", id);
-  const datos = {pagina: pagina(), titulo, texto: $("texto").value, imagenes: fotos, creado, version: version + 1};
+  const datos = {pagina: pagina(), titulo, texto: $("texto").innerText.trim(), html: $("texto").innerHTML, imagenes: fotos, creado, version: version + 1};
+  if (datos.texto.length > 40000 || datos.html.length > 80000) return $("aviso").textContent = "La entrada es demasiado larga. Divídela en dos.";
   $("guardar").disabled = true; $("aviso").textContent = "Guardando…";
   try {
     await runTransaction(db, async t => {
